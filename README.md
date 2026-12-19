@@ -43,7 +43,7 @@ The build needs JDK 21, which `devbox shell` installs. Gradle downloads the pinn
 ./gradlew check
 ```
 
-google-java-format is not copied into this repository. The build fetches a pinned commit and applies `patches/google-java-format.patch`, which removes the use of files, reflection and a few JDK APIs that WebAssembly does not have. The Wasm is built with TeaVM 0.12.3, the last release with a plain linear-memory WebAssembly backend. `src/rewriter` rewrites the JDK compiler classes that TeaVM cannot read.
+google-java-format is not copied into this repository. The build fetches a pinned commit and applies `patches/google-java-format.patch`, which removes the use of files, reflection and a few JDK APIs that WebAssembly does not have. The Wasm is built with TeaVM 0.12.3, the last release with a plain linear-memory WebAssembly backend. `src/teavmPlugin` is a TeaVM compiler plugin that redirects the JDK calls that TeaVM lacks and removes the use of files from the Java compiler.
 
 ## License
 

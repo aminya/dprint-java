@@ -41,7 +41,8 @@ sourceSets {
         java.srcDir(gjfDir.map { it.dir('core/src/main/java') })
         java.srcDir(generatedDir)
     }
-    rewriter
+    teavmPlugin
+    chainStart
     main {
         compileClasspath += gjf.output
         runtimeClasspath += gjf.output
@@ -66,6 +67,9 @@ dependencies {
     compileOnly "org.teavm:teavm-interop:${teavmVersion}"
     teavm "org.teavm:teavm-cli:${teavmVersion}"
     teavm "org.teavm:teavm-classlib:${teavmVersion}"
+    teavmPluginImplementation "org.teavm:teavm-core:${teavmVersion}"
+    testImplementation sourceSets.teavmPlugin.output
+    testImplementation "org.teavm:teavm-core:${teavmVersion}"
 
 	checkstyle group: 'com.puppycrawl.tools', name: 'checkstyle', version: '10.23.1'
     errorprone group: 'com.uber.nullaway', name: 'nullaway', version: '0.12.2'
@@ -287,43 +291,30 @@ spotless {
     tasks.matching { it.name == name }.configureEach { enabled = false }
 }
 
-// The rewriter reads the JDK's internal ASM, so it is compiled and run with that module exported.
-def asmExports = ['--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED',
-                  '--add-exports=java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED']
-
-tasks.named('compileRewriterJava') {
-    options.compilerArgs.addAll(asmExports)
-    options.errorprone.enabled = false
+['checkstyleChainStart', 'pmdChainStart', 'spotbugsChainStart'].each { name ->
+    tasks.matching { it.name == name }.configureEach { enabled = false }
 }
 
-['checkstyleRewriter', 'pmdRewriter', 'spotbugsRewriter'].each { name ->
-    tasks.matching { it.name == name }.configureEach { enabled = false }
+tasks.named('compileChainStartJava') {
+    options.errorprone.enabled = false
 }
 
 def launcher = javaToolchains.launcherFor {
     languageVersion = JavaLanguageVersion.of(21)
 }
 
-// Redirects JDK calls that TeaVM's class library lacks and stubs javac's file layer.
-tasks.register('patchedClasses', JavaExec) {
-    def out = layout.buildDirectory.dir('patched').get().asFile
-    dependsOn tasks.classes
-    inputs.files(sourceSets.main.runtimeClasspath)
-    outputs.dir(out)
-    doFirst {
-        out.deleteDir()
-        out.mkdirs()
+// TeaVM runs on a JDK without the compiler modules, so their classes are unpacked from the JDK's
+// module files and put on its class path.
+tasks.register('compilerClasses', Sync) {
+    ['jdk.compiler', 'java.compiler'].each { module ->
+        from(zipTree(launcher.map { it.metadata.installationPath.file("jmods/${module}.jmod") })) {
+            include 'classes/**'
+            exclude 'classes/module-info.class'
+        }
     }
-    javaLauncher = launcher
-    classpath = sourceSets.rewriter.runtimeClasspath
-    mainClass = 'Rewrite'
-    jvmArgs asmExports
-    argumentProviders.add({
-        [out.path, 'jrt:jdk.compiler', 'jrt:java.compiler'] +
-                sourceSets.main.runtimeClasspath.files
-                        .findAll { it.exists() && !it.name.startsWith('teavm') }
-                        .collect { it.path }
-    } as CommandLineArgumentProvider)
+    eachFile { it.path = it.path.substring('classes/'.length()) }
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('compiler-classes')
 }
 
 // TeaVM loads classes parent first, so it must run on a JDK without the compiler modules.
@@ -341,9 +332,11 @@ tasks.register('jlinkRuntime', Exec) {
 
 tasks.register('teavmWasm', Exec) {
     def out = layout.buildDirectory.dir('teavm').get().asFile
-    def patched = layout.buildDirectory.dir('patched').get().asFile
-    dependsOn 'patchedClasses', 'jlinkRuntime'
-    inputs.dir(patched)
+    def compiler = layout.buildDirectory.dir('compiler-classes').get().asFile
+    def application = files(sourceSets.teavmPlugin.output, compiler, sourceSets.main.runtimeClasspath
+            .filter { it.exists() && !it.name.startsWith('teavm') })
+    dependsOn 'classes', 'teavmPluginClasses', 'compilerClasses', 'jlinkRuntime'
+    inputs.files(application)
     inputs.files(configurations.teavm)
     outputs.dir(out)
     doFirst {
@@ -352,7 +345,7 @@ tasks.register('teavmWasm', Exec) {
     }
     executable = layout.buildDirectory.file('rt/bin/java').get().asFile.path
     argumentProviders.add({
-        ['-cp', (configurations.teavm.files + patched).collect { it.path }.join(':'),
+        ['-cp', (configurations.teavm.files + application.files).collect { it.path }.join(':'),
          'org.teavm.cli.TeaVMRunner', '-t', 'wasm', '-O', '2', '--strict',
          '--min-heap', '768', '--max-heap', '1536',
          '-d', out.path, '-f', 'plugin.wasm', 'dev.mridang.dprint.Plugin']
@@ -389,7 +382,7 @@ tasks.register('chainStart', JavaExec) {
     inputs.file(input)
     outputs.file(output)
     javaLauncher = launcher
-    classpath = sourceSets.rewriter.runtimeClasspath
+    classpath = sourceSets.chainStart.runtimeClasspath
     mainClass = 'ChainStart'
     args input.path, output.path
 }
