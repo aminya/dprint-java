@@ -36,7 +36,7 @@ Set `style` to `aosp` in the `java` section to use the AOSP style with four-spac
 
 ## Building
 
-The build needs JDK 21 and Binaryen. `devbox shell` installs both. `./gradlew wasm` writes `build/java.wasm`.
+The build needs JDK 21, which `devbox shell` installs. Gradle downloads the pinned Binaryen itself. `./gradlew wasm` writes `build/java.wasm`.
 
 ```bash
 ./gradlew wasm
