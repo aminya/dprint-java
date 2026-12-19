@@ -2,10 +2,12 @@
   "plugins": [
     "@semantic-release/commit-analyzer",
     "@semantic-release/release-notes-generator",
+    "gradle-semantic-release-plugin",
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "perl -pi -e \"s/^version = .*/version = ${nextRelease.version}/\" gradle.properties && ./gradlew build"
+        "prepareCmd": "./gradlew build",
+        "publishCmd": "./gradlew publish"
       }
     ],
     [

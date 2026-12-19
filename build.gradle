@@ -6,6 +6,7 @@ plugins {
     id "jacoco"
 	id "pmd"
 	id "checkstyle"
+    id 'maven-publish'
     id 'com.diffplug.spotless' version '7.0.2'
     id "net.ltgt.errorprone" version "4.1.0"
 	id "net.ltgt.nullaway" version "2.2.0"
