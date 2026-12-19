@@ -5,10 +5,9 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "./gradlew build"
+        "prepareCmd": "perl -pi -e \"s/^version = .*/version = ${nextRelease.version}/\" gradle.properties && ./gradlew build"
       }
     ],
-    "gradle-semantic-release-plugin",
     [
       "@semantic-release/github",
       {
