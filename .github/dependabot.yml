@@ -7,6 +7,9 @@ updates:
       commit-message:
           prefix: 'chore(deps):'
       open-pull-requests-limit: 10
+      ignore:
+          # TeaVM 0.13 removed the plain WebAssembly backend that dprint needs.
+          - dependency-name: 'org.teavm:*'
       groups:
           gradle-version-updates:
               patterns:
