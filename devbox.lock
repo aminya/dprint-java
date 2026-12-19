@@ -1,0 +1,83 @@
+{
+  "lockfile_version": "1",
+  "packages": {
+    "binaryen@132": {
+      "last_modified": "2026-10-02T22:55:44Z",
+      "resolved": "github:NixOS/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679#binaryen",
+      "source": "devbox-search",
+      "version": "132",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/d37xbs6jmbph952yrzf55gh89d96a1jm-binaryen-132",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/d37xbs6jmbph952yrzf55gh89d96a1jm-binaryen-132"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/jvvqp51lg8x6c06qwv7vknjchypld3if-binaryen-132",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/jvvqp51lg8x6c06qwv7vknjchypld3if-binaryen-132"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/vkw6p1xnh7xxyp0byk9888ln68rzqnkq-binaryen-132",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/vkw6p1xnh7xxyp0byk9888ln68rzqnkq-binaryen-132"
+        }
+      }
+    },
+    "github:NixOS/nixpkgs/nixpkgs-unstable": {
+      "last_modified": "2026-11-29T13:33:18Z",
+      "resolved": "github:NixOS/nixpkgs/d9479961b0aad699cf4ab2f6b5b4d8751dabeaea?lastModified=1795959198&narHash=sha256-HunDlGCH5bjca3BHwRWYAEysLtHazGhqteeKXWH04Pk%3D"
+    },
+    "jdk@21": {
+      "last_modified": "2025-10-22T20:59:19Z",
+      "resolved": "github:NixOS/nixpkgs/01b6809f7f9d1183a2b3e081f0a1e6f8f415cb09#jdk",
+      "source": "devbox-search",
+      "version": "21.0.9+8",
+      "systems": {
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/gxjm3qjq9kyvi5hv7r4s8ngbkg1d94df-openjdk-21.0.9+8",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/sz9izpfkgi9nw3s9fz8vik9qn01vkx4d-openjdk-21.0.9+8-debug"
+            }
+          ],
+          "store_path": "/nix/store/gxjm3qjq9kyvi5hv7r4s8ngbkg1d94df-openjdk-21.0.9+8"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/l5z1hqq6l223379w6f25fibniz16g2s9-openjdk-21.0.9+8",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/pgkj2381fcdrbx9w85h162cigdgyn7j2-openjdk-21.0.9+8-debug"
+            }
+          ],
+          "store_path": "/nix/store/l5z1hqq6l223379w6f25fibniz16g2s9-openjdk-21.0.9+8"
+        }
+      }
+    }
+  }
+}

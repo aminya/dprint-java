@@ -1,0 +1,452 @@
+diff --git a/core/src/main/java/com/google/googlejavaformat/CommentsHelper.java b/core/src/main/java/com/google/googlejavaformat/CommentsHelper.java
+index 6910e6f..71a29dc 100644
+--- a/core/src/main/java/com/google/googlejavaformat/CommentsHelper.java
++++ b/core/src/main/java/com/google/googlejavaformat/CommentsHelper.java
+@@ -42,5 +42,5 @@ public interface CommentsHelper {
+ 
+   Pattern PARAMETER_COMMENT =
+       Pattern.compile(
+-          "/\\*\\s*(\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*(\\Q...\\E)?)\\s*=\\s*\\*/");
++          "/\\*\\s*([\\w$]+(\\.\\.\\.)?)\\s*=\\s*\\*/");
+ }
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/FormatterException.java b/core/src/main/java/com/google/googlejavaformat/java/FormatterException.java
+index c0598a2..1407224 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/FormatterException.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/FormatterException.java
+@@ -58,7 +58,7 @@ public final class FormatterException extends Exception {
+ 
+   private static FormatterDiagnostic toFormatterDiagnostic(Diagnostic<?> input) {
+     return new FormatterDiagnostic(
+-        (int) input.getLineNumber(), (int) input.getColumnNumber(), input.getMessage(ENGLISH));
++        (int) input.getLineNumber(), (int) input.getColumnNumber(), input.getCode());
+   }
+ 
+   public String formatDiagnostics(String path, String input) {
+@@ -77,5 +77,5 @@ public final class FormatterException extends Exception {
+     return sb.toString();
+   }
+ 
+-  private static final Pattern NEWLINE_PATTERN = Pattern.compile("\\R");
++  private static final Pattern NEWLINE_PATTERN = Pattern.compile("\r\n|[\n\r\u2028\u2029\u000B\u000C\u0085]");
+ }
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/JavaCommentsHelper.java b/core/src/main/java/com/google/googlejavaformat/java/JavaCommentsHelper.java
+index c713427..763cf2b 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/JavaCommentsHelper.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/JavaCommentsHelper.java
+@@ -126,7 +126,7 @@ final class JavaCommentsHelper implements CommentsHelper {
+   }
+ 
+   private static final Pattern LINE_COMMENT_MISSING_SPACE_PREFIX =
+-      Pattern.compile("^(//+)[^\\s/]", Pattern.UNICODE_CHARACTER_CLASS);
++      Pattern.compile("^(//+)[^\\s/]");
+ 
+   // Preserve special `//noinspection` and `//$NON-NLS-x$` comments used by IDEs, which cannot
+   // contain leading spaces.
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/JavaInput.java b/core/src/main/java/com/google/googlejavaformat/java/JavaInput.java
+index 96a3350..c16c46f 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/JavaInput.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/JavaInput.java
+@@ -161,7 +161,7 @@ final class JavaInput extends Input {
+       // comments like `/***` or `////` are also javadoc, but their formatting probably won't be
+       // improved by the javadoc formatter
+       return ((text.startsWith("/**") && !text.startsWith("/***"))
+-              || (Runtime.version().feature() >= 23
++              || (false
+                   && text.startsWith("///")
+                   && !text.startsWith("////")))
+           && text.length() > 4;
+@@ -334,7 +334,7 @@ final class JavaInput extends Input {
+     stopTokens = ImmutableSet.<TokenKind>builder().addAll(stopTokens).add(TokenKind.EOF).build();
+     Context context = new Context();
+     Options.instance(context).put("--enable-preview", "true");
+-    JavaFileManager fileManager = new JavacFileManager(context, false, UTF_8);
++    JavaFileManager fileManager = new NoFiles();
+     context.put(JavaFileManager.class, fileManager);
+     DiagnosticCollector<JavaFileObject> diagnosticCollector = new DiagnosticCollector<>();
+     context.put(DiagnosticListener.class, diagnosticCollector);
+@@ -349,15 +349,7 @@ final class JavaInput extends Input {
+     DeferredDiagnosticHandler diagnostics = deferredDiagnosticHandler(log);
+     ImmutableList<RawTok> rawToks = JavacTokens.getTokens(text, context, stopTokens);
+     Collection<JCDiagnostic> ds;
+-    try {
+-      // GET_DIAGNOSTICS is DeferredDiagnosticHandler#getDiagnostics, which returns a
+-      // Collection<JCDiagnostic> on all supported JDK versions
+-      @SuppressWarnings("unchecked")
+-      var extraLocalForSuppression = (Collection<JCDiagnostic>) GET_DIAGNOSTICS.invoke(diagnostics);
+-      ds = extraLocalForSuppression;
+-    } catch (ReflectiveOperationException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
++    ds = diagnostics.getDiagnostics();
+     if (ds.stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.ERROR)) {
+       return ImmutableList.of(new Tok(0, "", "", 0, 0, true, null)); // EOF
+     }
+@@ -559,37 +551,8 @@ final class JavaInput extends Input {
+             lineMap.getLineNumber(inputPosition), lineMap.getColumnNumber(inputPosition), message));
+   }
+ 
+-  private static final Constructor<DeferredDiagnosticHandler>
+-      DEFERRED_DIAGNOSTIC_HANDLER_CONSTRUCTOR = getDeferredDiagnosticHandlerConstructor();
+-
+-  // Depending on the JDK version, we might have a static class whose constructor has an explicit
+-  // Log parameter, or an inner class whose constructor has an *implicit* Log parameter. They are
+-  // different at the source level, but look the same to reflection.
+-
+-  private static Constructor<DeferredDiagnosticHandler> getDeferredDiagnosticHandlerConstructor() {
+-    try {
+-      return DeferredDiagnosticHandler.class.getConstructor(Log.class);
+-    } catch (NoSuchMethodException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
+-  }
+-
+   private static DeferredDiagnosticHandler deferredDiagnosticHandler(Log log) {
+-    try {
+-      return DEFERRED_DIAGNOSTIC_HANDLER_CONSTRUCTOR.newInstance(log);
+-    } catch (ReflectiveOperationException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
+-  }
+-
+-  private static final Method GET_DIAGNOSTICS = getGetDiagnostics();
+-
+-  private static @Nullable Method getGetDiagnostics() {
+-    try {
+-      return DeferredDiagnosticHandler.class.getMethod("getDiagnostics");
+-    } catch (NoSuchMethodException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
++    return new DeferredDiagnosticHandler(log);
+   }
+ 
+   private static int updateColumn(int columnI, String originalTokText) {
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/JavaInputAstVisitor.java b/core/src/main/java/com/google/googlejavaformat/java/JavaInputAstVisitor.java
+index f58beea..7788345 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/JavaInputAstVisitor.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/JavaInputAstVisitor.java
+@@ -1246,25 +1246,8 @@ class JavaInputAstVisitor extends TreePathScanner<Void, Void> {
+     return null;
+   }
+ 
+-  private static final @Nullable Method IS_MODULE_METHOD = getIsModuleMethod();
+-
+-  private static @Nullable Method getIsModuleMethod() {
+-    try {
+-      return ImportTree.class.getMethod("isModule");
+-    } catch (NoSuchMethodException ignored) {
+-      return null;
+-    }
+-  }
+-
+   private static boolean isModuleImport(ImportTree importTree) {
+-    if (IS_MODULE_METHOD == null) {
+-      return false;
+-    }
+-    try {
+-      return (boolean) IS_MODULE_METHOD.invoke(importTree);
+-    } catch (ReflectiveOperationException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
++    return false;
+   }
+ 
+   private void checkForTypeAnnotation(ImportTree node) {
+@@ -1774,7 +1757,14 @@ class JavaInputAstVisitor extends TreePathScanner<Void, Void> {
+   }
+ 
+   private static <T> Stream<Long> indexes(Stream<T> stream, Predicate<T> predicate) {
+-    return Streams.mapWithIndex(stream, (x, i) -> predicate.apply(x) ? i : -1).filter(x -> x != -1);
++    List<T> items = stream.collect(toList());
++    List<Long> result = new ArrayList<>();
++    for (int i = 0; i < items.size(); i++) {
++      if (predicate.apply(items.get(i))) {
++        result.add((long) i);
++      }
++    }
++    return result.stream();
+   }
+ 
+   @Override
+@@ -4130,7 +4120,7 @@ class JavaInputAstVisitor extends TreePathScanner<Void, Void> {
+       // are part of the same javac token. To ensure consistent formatting before and after this
+       // change, we would have to merge /// lines in a compatible way, including when we are
+       // extracting their text to make a comment that might be reformatted.
+-      if (text.startsWith("/**") || (Runtime.version().feature() >= 23 && text.startsWith("///"))) {
++      if (text.startsWith("/**") || (false && text.startsWith("///"))) {
+         return OptionalInt.of(tok.getPosition());
+       }
+     }
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/NoFiles.java b/core/src/main/java/com/google/googlejavaformat/java/NoFiles.java
+new file mode 100644
+index 0000000..2b8231b
+--- /dev/null
++++ b/core/src/main/java/com/google/googlejavaformat/java/NoFiles.java
+@@ -0,0 +1,75 @@
++package com.google.googlejavaformat.java;
++
++import java.util.Collections;
++import java.util.Set;
++import javax.tools.FileObject;
++import javax.tools.JavaFileManager;
++import javax.tools.JavaFileObject;
++
++/** File manager with no files: the formatter only parses in-memory sources. */
++final class NoFiles implements JavaFileManager {
++  @Override
++  public ClassLoader getClassLoader(Location location) {
++    return null;
++  }
++
++  @Override
++  public Iterable<JavaFileObject> list(
++      Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) {
++    return Collections.emptyList();
++  }
++
++  @Override
++  public String inferBinaryName(Location location, JavaFileObject file) {
++    return null;
++  }
++
++  @Override
++  public boolean isSameFile(FileObject a, FileObject b) {
++    return a == b;
++  }
++
++  @Override
++  public boolean handleOption(String current, java.util.Iterator<String> remaining) {
++    return false;
++  }
++
++  @Override
++  public boolean hasLocation(Location location) {
++    return false;
++  }
++
++  @Override
++  public JavaFileObject getJavaFileForInput(
++      Location location, String className, JavaFileObject.Kind kind) {
++    return null;
++  }
++
++  @Override
++  public JavaFileObject getJavaFileForOutput(
++      Location location, String className, JavaFileObject.Kind kind, FileObject sibling) {
++    return null;
++  }
++
++  @Override
++  public FileObject getFileForInput(Location location, String packageName, String relativeName) {
++    return null;
++  }
++
++  @Override
++  public FileObject getFileForOutput(
++      Location location, String packageName, String relativeName, FileObject sibling) {
++    return null;
++  }
++
++  @Override
++  public void flush() {}
++
++  @Override
++  public void close() {}
++
++  @Override
++  public int isSupportedOption(String option) {
++    return -1;
++  }
++}
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/RemoveUnusedImports.java b/core/src/main/java/com/google/googlejavaformat/java/RemoveUnusedImports.java
+index 2401146..fb0c5fb 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/RemoveUnusedImports.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/RemoveUnusedImports.java
+@@ -271,45 +271,12 @@ public class RemoveUnusedImports {
+     return unusedSimpleNames.contains(qualifiedIdentifier.getIdentifier().toString());
+   }
+ 
+-  private static final Method GET_QUALIFIED_IDENTIFIER_METHOD = getQualifiedIdentifierMethod();
+-
+-  private static @Nullable Method getQualifiedIdentifierMethod() {
+-    try {
+-      return JCImport.class.getMethod("getQualifiedIdentifier");
+-    } catch (NoSuchMethodException e) {
+-      return null;
+-    }
+-  }
+-
+   private static JCFieldAccess getQualifiedIdentifier(JCTree importTree) {
+-    checkArgument(!isModuleImport(importTree));
+-    // Use reflection because the return type is JCTree in some versions and JCFieldAccess in others
+-    try {
+-      return (JCFieldAccess) GET_QUALIFIED_IDENTIFIER_METHOD.invoke(importTree);
+-    } catch (ReflectiveOperationException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
+-  }
+-
+-  private static final @Nullable Method IS_MODULE_METHOD = getIsModuleMethod();
+-
+-  private static @Nullable Method getIsModuleMethod() {
+-    try {
+-      return ImportTree.class.getMethod("isModule");
+-    } catch (NoSuchMethodException ignored) {
+-      return null;
+-    }
++    return (JCFieldAccess) ((JCImport) importTree).getQualifiedIdentifier();
+   }
+ 
+   private static boolean isModuleImport(JCTree importTree) {
+-    if (IS_MODULE_METHOD == null) {
+-      return false;
+-    }
+-    try {
+-      return (boolean) IS_MODULE_METHOD.invoke(importTree);
+-    } catch (ReflectiveOperationException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
++    return false;
+   }
+ 
+   /// Applies the replacements to the given source.
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/Trees.java b/core/src/main/java/com/google/googlejavaformat/java/Trees.java
+index ceb97d6..150d46d 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/Trees.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/Trees.java
+@@ -37,7 +37,7 @@ import com.sun.tools.javac.tree.TreeInfo;
+ import com.sun.tools.javac.util.Context;
+ import com.sun.tools.javac.util.Log;
+ import com.sun.tools.javac.util.Options;
+-import java.io.IOError;
++
+ import java.io.IOException;
+ import java.lang.invoke.MethodHandle;
+ import java.lang.invoke.MethodHandles;
+@@ -48,6 +48,7 @@ import java.util.List;
+ import javax.lang.model.element.Name;
+ import javax.tools.Diagnostic;
+ import javax.tools.DiagnosticListener;
++import javax.tools.JavaFileManager;
+ import javax.tools.JavaFileObject;
+ import javax.tools.SimpleJavaFileObject;
+ import javax.tools.StandardLocation;
+@@ -73,7 +74,7 @@ class Trees {
+   /// Returns the source end position of the node.
+   static int getEndPosition(Tree tree, CompilationUnitTree unit) {
+     try {
+-      return (int) GET_END_POS_HANDLE.invokeExact((JCTree) tree, (JCCompilationUnit) unit);
++      return ((JCTree) tree).getEndPosition(((JCCompilationUnit) unit).endPositions);
+     } catch (Throwable e) {
+       Throwables.throwIfUnchecked(e);
+       throw new AssertionError(e);
+@@ -86,7 +87,7 @@ class Trees {
+     try {
+       source = path.getCompilationUnit().getSourceFile().getCharContent(false);
+     } catch (IOException e) {
+-      throw new IOError(e);
++      throw new RuntimeException(e);
+     }
+     return source.subSequence(getStartPosition(node), getEndPosition(node, path)).toString();
+   }
+@@ -147,13 +148,7 @@ class Trees {
+     context.put(DiagnosticListener.class, diagnostics);
+     Options.instance(context).put("--enable-preview", "true");
+     Options.instance(context).put("allowStringFolding", Boolean.toString(allowStringFolding));
+-    JavacFileManager fileManager = new JavacFileManager(context, /* register= */ true, UTF_8);
+-    try {
+-      fileManager.setLocation(StandardLocation.PLATFORM_CLASS_PATH, ImmutableList.of());
+-    } catch (IOException e) {
+-      // impossible
+-      throw new IOError(e);
+-    }
++    context.put(JavaFileManager.class, new NoFiles());
+     SimpleJavaFileObject source =
+         new SimpleJavaFileObject(URI.create("source"), JavaFileObject.Kind.SOURCE) {
+           @Override
+@@ -187,11 +182,7 @@ class Trees {
+       boolean keepDocComments,
+       boolean keepEndPos,
+       boolean keepLineMap) {
+-    if (END_POS_TABLE_CLASS != null) {
+-      return parserFactory.newParser(source, keepDocComments, keepEndPos, keepLineMap);
+-    }
+-    return parserFactory.newParser(
+-        source, keepDocComments, keepLineMap, /* parseModuleInfo */ false);
++    return parserFactory.newParser(source, keepDocComments, keepEndPos, keepLineMap);
+   }
+ 
+   private static boolean errorDiagnostic(Diagnostic<?> input) {
+@@ -202,46 +193,4 @@ class Trees {
+     // enclosing class
+     return !input.getCode().equals("compiler.err.invalid.meth.decl.ret.type.req");
+   }
+-
+-  private static final @Nullable Class<?> END_POS_TABLE_CLASS = getEndPosTableClass();
+-
+-  private static @Nullable Class<?> getEndPosTableClass() {
+-    try {
+-      return Class.forName("com.sun.tools.javac.tree.EndPosTable");
+-    } catch (ClassNotFoundException e) {
+-      // JDK versions after https://bugs.openjdk.org/browse/JDK-8372948
+-      return null;
+-    }
+-  }
+-
+-  private static final MethodHandle GET_END_POS_HANDLE = getEndPosMethodHandle();
+-
+-  private static MethodHandle getEndPosMethodHandle() {
+-    MethodHandles.Lookup lookup = MethodHandles.lookup();
+-    if (END_POS_TABLE_CLASS == null) {
+-      try {
+-        // (tree, unit) -> tree.getEndPosition()
+-        return MethodHandles.dropArguments(
+-            lookup.findVirtual(JCTree.class, "getEndPosition", MethodType.methodType(int.class)),
+-            1,
+-            JCCompilationUnit.class);
+-      } catch (ReflectiveOperationException e1) {
+-        throw new LinkageError(e1.getMessage(), e1);
+-      }
+-    }
+-    try {
+-      // (tree, unit) -> tree.getEndPosition(unit.endPositions)
+-      return MethodHandles.filterArguments(
+-          lookup.findVirtual(
+-              JCTree.class,
+-              "getEndPosition",
+-              MethodType.methodType(int.class, END_POS_TABLE_CLASS)),
+-          1,
+-          lookup
+-              .findVarHandle(JCCompilationUnit.class, "endPositions", END_POS_TABLE_CLASS)
+-              .toMethodHandle(VarHandle.AccessMode.GET));
+-    } catch (ReflectiveOperationException e) {
+-      throw new LinkageError(e.getMessage(), e);
+-    }
+-  }
+ }
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java b/core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java
+index ffaf414..e7f6909 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java
+@@ -870,7 +870,7 @@ final class JavadocLexer {
+    * Many characters have special meaning in Markdown. Rather than list them all, we'll just match
+    * a sequence of alphabetic characters. Even digits can have special meaning, for numbered lists.
+    */
+-  private static final Pattern MARKDOWN_LITERAL_PATTERN = compile(".\\p{IsAlphabetic}*", DOTALL);
++  private static final Pattern MARKDOWN_LITERAL_PATTERN = compile(".\\p{L}*", DOTALL);
+ 
+   /// The pattern used for "literals", things that do not have any special formatting meaning. This
+   /// doesn't have to be a maximal sequence of literal characters, since adjacent literals will be
+diff --git a/core/src/main/java/com/google/googlejavaformat/java/javadoc/MarkdownPositions.java b/core/src/main/java/com/google/googlejavaformat/java/javadoc/MarkdownPositions.java
+index 0e2215f..4e7dd9e 100644
+--- a/core/src/main/java/com/google/googlejavaformat/java/javadoc/MarkdownPositions.java
++++ b/core/src/main/java/com/google/googlejavaformat/java/javadoc/MarkdownPositions.java
+@@ -309,8 +309,7 @@ final class MarkdownPositions {
+           "(?:[\\w$]+(?:\\.[\\w$]+)*/)?(?:"
+               + "(?:[\\w$]+(?:\\.[\\w$]+)*(?:<[\\w$.,?<>\\\\\\[\\]\\s]+>)?#[\\w$]+|#[\\w$]+|[\\w$]+)"
+               + "\\s*\\([\\w$.,?<>\\\\\\[\\]\\s]*\\)"
+-              + "|[\\w$]+(?:\\.[\\w$]+)*<[\\w$.,?<>\\\\\\[\\]\\s]+>)",
+-          Pattern.UNICODE_CHARACTER_CLASS);
++              + "|[\\w$]+(?:\\.[\\w$]+)*<[\\w$.,?<>\\\\\\[\\]\\s]+>)");
+ 
+   private static final Parser PARSER =
+       Parser.builder()
