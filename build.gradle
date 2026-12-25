@@ -30,13 +30,17 @@ tasks.register('updateReadmePluginUrl') {
 
         def readme = layout.projectDirectory.file('README.md').asFile
         def content = readme.getText('UTF-8')
-        def urlPattern = ~/https:\/\/github\.com\/mridang\/dprint-java\/releases\/download\/v[^\/\s]+\/java\.wasm/
+        def urlPattern = ~/https:\/\/github\.com\/[^\/\s]+\/dprint-java\/releases\/download\/v[^\/\s]+\/java\.wasm/
         def matcher = urlPattern.matcher(content)
         if (!matcher.find()) {
             throw new GradleException('README.md does not contain the expected plugin URL')
         }
 
-        def url = "https://github.com/mridang/dprint-java/releases/download/v${releaseVersion}/java.wasm"
+        def repository = providers.environmentVariable('GITHUB_REPOSITORY').getOrElse('mridang/dprint-java')
+        if (!(repository ==~ /[A-Za-z0-9_.-]+\/dprint-java/)) {
+            throw new GradleException('GITHUB_REPOSITORY must identify a dprint-java repository')
+        }
+        def url = "https://github.com/${repository}/releases/download/v${releaseVersion}/java.wasm"
         readme.setText(matcher.replaceAll(Matcher.quoteReplacement(url)), 'UTF-8')
     }
 }
