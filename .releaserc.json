@@ -6,7 +6,7 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "./gradlew build && sed -i -E 's|(https://github.com/mridang/dprint-java/releases/download/)v[^/]+(/java[.]wasm)|\\1v${nextRelease.version}\\2|g' README.md && grep -Fq 'https://github.com/mridang/dprint-java/releases/download/v${nextRelease.version}/java.wasm' README.md",
+        "prepareCmd": "./gradlew build updateReadmePluginUrl -PreleaseVersion=${nextRelease.version}",
         "publishCmd": "./gradlew publish"
       }
     ],
