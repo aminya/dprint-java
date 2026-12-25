@@ -19,6 +19,7 @@ class PluginTest {
   @BeforeAll
   static void load() {
     instance = Instance.builder(Parser.parse(new File(System.getProperty("plugin.wasm")))).build();
+    instance.export("_initialize").apply();
     instance.export("register_config").apply(1);
   }
 
