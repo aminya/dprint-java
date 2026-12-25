@@ -10,7 +10,7 @@ Add the plugin to your dprint configuration.
 {
   "$schema": "https://dprint.dev/schemas/v0.json",
   "plugins": [
-    "https://github.com/mridang/dprint-java/releases/download/v1.0.0/java.wasm"
+    "https://github.com/aminya/dprint-java/releases/download/v1.0.2/java.wasm"
   ],
   "includes": ["**/*.java"]
 }
