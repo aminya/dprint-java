@@ -1,5 +1,6 @@
 import com.github.spotbugs.snom.Effort
 import com.github.spotbugs.snom.SpotBugsTask
+import java.util.regex.Matcher
 
 plugins {
     id "java"
@@ -16,6 +17,33 @@ plugins {
 
 group = 'dev.mridang'
 version = project.findProperty("version") ?: "0.0.0"
+
+tasks.register('updateReadmePluginUrl') {
+    group = 'release'
+    description = 'Updates the README plugin URL for the next release.'
+
+    doLast {
+        def releaseVersion = providers.gradleProperty('releaseVersion').orNull
+        if (!releaseVersion || !(releaseVersion ==~ /[0-9A-Za-z.+-]+/)) {
+            throw new GradleException('Set a valid release version with -PreleaseVersion')
+        }
+
+        def readme = layout.projectDirectory.file('README.md').asFile
+        def content = readme.getText('UTF-8')
+        def urlPattern = ~/https:\/\/github\.com\/[^\/\s]+\/dprint-java\/releases\/download\/v[^\/\s]+\/java\.wasm/
+        def matcher = urlPattern.matcher(content)
+        if (!matcher.find()) {
+            throw new GradleException('README.md does not contain the expected plugin URL')
+        }
+
+        def repository = providers.environmentVariable('GITHUB_REPOSITORY').getOrElse('mridang/dprint-java')
+        if (!(repository ==~ /[A-Za-z0-9_.-]+\/dprint-java/)) {
+            throw new GradleException('GITHUB_REPOSITORY must identify a dprint-java repository')
+        }
+        def url = "https://github.com/${repository}/releases/download/v${releaseVersion}/java.wasm"
+        readme.setText(matcher.replaceAll(Matcher.quoteReplacement(url)), 'UTF-8')
+    }
+}
 
 repositories {
     mavenCentral()
