@@ -71,4 +71,12 @@ class RedirectsTest {
         ExitInstruction.class,
         method.getProgram().basicBlockAt(0).getFirstInstruction().getClass());
   }
+
+  @Test
+  void replacesWeakReferencesWithStrongOnes() {
+    ClassHolder type = new ClassHolder("example.Cache");
+    type.setParent("java.lang.ref.WeakReference");
+    transform(type);
+    assertEquals("dev.mridang.dprint.StrongReference", type.getParent());
+  }
 }

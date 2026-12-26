@@ -43,6 +43,8 @@ import org.teavm.vm.spi.TeaVMPlugin;
 public final class Redirects implements TeaVMPlugin, ClassHolderTransformer {
   private static final String SHIM = "dev.mridang.dprint.Shim";
   private static final String JAVAC = "com.sun.tools.javac.";
+  private static final String WEAK = "java.lang.ref.WeakReference";
+  private static final String STRONG = "dev.mridang.dprint.StrongReference";
   private static final Map<String, String> CALLS = new HashMap<>();
 
   static {
@@ -101,11 +103,41 @@ public final class Redirects implements TeaVMPlugin, ClassHolderTransformer {
   @Override
   public void transformClass(ClassHolder cls, ClassHolderTransformerContext context) {
     String owner = cls.getName();
+    if (WEAK.equals(cls.getParent())) {
+      cls.setParent(STRONG);
+    }
+    for (MethodHolder method : cls.getMethods()) {
+      useStrongReferences(method);
+      if (owner.equals("java.lang.Math")
+          && (method.getName().equals("ceil") || method.getName().equals("sqrt"))) {
+        // TeaVM imports these from the host, and dprint supplies no imports.
+        implementInShim(method);
+      }
+    }
     if (owner.equals(SHIM) || owner.startsWith("java.") || owner.startsWith("org.teavm.")) {
       return;
     }
     for (MethodHolder method : cls.getMethods()) {
       transformMethod(owner, method);
+    }
+  }
+
+  /** Creates and calls {@code StrongReference} where the code names {@code WeakReference}. */
+  private static void useStrongReferences(MethodHolder method) {
+    Program program = method.getProgram();
+    if (program == null) {
+      return;
+    }
+    for (BasicBlock block : program.getBasicBlocks()) {
+      for (Instruction instruction : block) {
+        if (instruction instanceof ConstructInstruction construct
+            && WEAK.equals(construct.getType())) {
+          construct.setType(STRONG);
+        } else if (instruction instanceof InvokeInstruction invoke
+            && WEAK.equals(invoke.getMethod().getClassName())) {
+          invoke.setMethod(new MethodReference(STRONG, invoke.getMethod().getDescriptor()));
+        }
+      }
     }
   }
 
@@ -324,5 +356,26 @@ public final class Redirects implements TeaVMPlugin, ClassHolderTransformer {
     initialize.setMethod(new MethodReference("java.util.HashMap", "<init>", ValueType.VOID));
     block.add(initialize);
     returnValue(block, map);
+  }
+
+  /** Gives a method that TeaVM imports from the host a body that calls the shim. */
+  private static void implementInShim(MethodHolder method) {
+    method.getAnnotations().remove("org.teavm.interop.Import");
+    method.getModifiers().remove(ElementModifier.NATIVE);
+    Program program = new Program();
+    program.createVariable();
+    Variable argument = program.createVariable();
+    Variable value = program.createVariable();
+    InvokeInstruction invoke = new InvokeInstruction();
+    invoke.setType(InvocationType.SPECIAL);
+    invoke.setMethod(new MethodReference(SHIM, MethodDescriptor.parse(method.getName() + "(D)D")));
+    invoke.setArguments(argument);
+    invoke.setReceiver(value);
+    ExitInstruction exit = new ExitInstruction();
+    exit.setValueToReturn(value);
+    BasicBlock block = program.createBasicBlock();
+    block.add(invoke);
+    block.add(exit);
+    method.setProgram(program);
   }
 }

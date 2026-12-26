@@ -80,6 +80,7 @@ dependencies {
 	jacocoAnt group: 'org.jacoco', name: 'org.jacoco.ant', version: '0.8.12'
     testImplementation group: 'org.junit.jupiter', name: 'junit-jupiter', version: '5.11.4'
     testImplementation 'com.dylibso.chicory:runtime:1.5.1'
+    testImplementation 'com.dylibso.chicory:compiler:1.5.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
