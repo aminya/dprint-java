@@ -3,13 +3,19 @@ package dev.mridang.dprint;
 import com.google.googlejavaformat.java.Formatter;
 import com.google.googlejavaformat.java.JavaFormatterOptions;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.teavm.interop.Address;
 import org.teavm.interop.Export;
 
 /** dprint Wasm plugin, schema version 4. Wasm is single threaded, so the state is static. */
 public final class Plugin {
   private static byte[] shared = new byte[0];
-  private static String style = "GOOGLE";
+  private static final Map<Integer, String> STYLES = new HashMap<>();
+  private static final Pattern STYLE =
+      Pattern.compile("\\\"style\\\"\\s*:\\s*\\\"([^\\\"\\\\]*)\\\"");
   private static byte[] formatted = new byte[0];
   private static byte[] errorText = new byte[0];
 
@@ -29,6 +35,11 @@ public final class Plugin {
 
   private static int put(String text) {
     return put(text.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static String style(int id) {
+    String style = STYLES.get(id);
+    return style == null ? "google" : style;
   }
 
   /**
@@ -95,8 +106,8 @@ public final class Plugin {
    */
   @Export(name = "register_config")
   public static void registerConfig(int id) {
-    String json = new String(shared, StandardCharsets.UTF_8);
-    style = json.contains("\"aosp\"") ? "AOSP" : "GOOGLE";
+    Matcher style = STYLE.matcher(new String(shared, StandardCharsets.UTF_8));
+    STYLES.put(id, style.find() ? style.group(1) : "google");
   }
 
   /**
@@ -105,7 +116,9 @@ public final class Plugin {
    * @param id the id argument
    */
   @Export(name = "release_config")
-  public static void releaseConfig(int id) {}
+  public static void releaseConfig(int id) {
+    STYLES.remove(id);
+  }
 
   /**
    * Exported to dprint as {@code get_config_diagnostics}.
@@ -115,7 +128,11 @@ public final class Plugin {
    */
   @Export(name = "get_config_diagnostics")
   public static int getConfigDiagnostics(int id) {
-    return put("[]");
+    String style = style(id);
+    if (style.equals("google") || style.equals("aosp")) {
+      return put("[]");
+    }
+    return put("[{\"propertyName\":\"style\",\"message\":" + "\"Expected google or aosp.\"}]");
   }
 
   /**
@@ -126,7 +143,7 @@ public final class Plugin {
    */
   @Export(name = "get_resolved_config")
   public static int getResolvedConfig(int id) {
-    return put("{\"style\":\"" + style.toLowerCase(java.util.Locale.ROOT) + "\"}");
+    return put("{\"style\":\"" + style(id) + "\"}");
   }
 
   /**
@@ -159,7 +176,12 @@ public final class Plugin {
     String source = new String(shared, StandardCharsets.UTF_8);
     try {
       JavaFormatterOptions options =
-          JavaFormatterOptions.builder().style(JavaFormatterOptions.Style.valueOf(style)).build();
+          JavaFormatterOptions.builder()
+              .style(
+                  style(id).equals("aosp")
+                      ? JavaFormatterOptions.Style.AOSP
+                      : JavaFormatterOptions.Style.GOOGLE)
+              .build();
       String result = new Formatter(options).formatSourceAndFixImports(source);
       if (result.equals(source)) {
         return 0;

@@ -243,4 +243,38 @@ public final class Shim {
         },
         l -> prefix + String.join(d, l) + suffix);
   }
+
+  /**
+   * Stand-in for {@code Math.ceil}.
+   *
+   * @param value the value
+   * @return the smallest integer that is not less than the value
+   */
+  public static double ceil(double value) {
+    if (Double.isNaN(value) || value >= 4503599627370496.0 || value <= -4503599627370496.0) {
+      return value;
+    }
+    double truncated = (long) value;
+    return truncated < value ? truncated + 1 : truncated;
+  }
+
+  /**
+   * Stand-in for {@code Math.sqrt}.
+   *
+   * @param value the value
+   * @return the square root
+   */
+  public static double sqrt(double value) {
+    if (value < 0) {
+      return Double.NaN;
+    }
+    if (value == 0 || Double.isNaN(value) || Double.isInfinite(value)) {
+      return value;
+    }
+    double root = Double.longBitsToDouble((Double.doubleToLongBits(value) >> 1) + (1023L << 51));
+    for (int i = 0; i < 6; i++) {
+      root = (root + value / root) / 2;
+    }
+    return root;
+  }
 }

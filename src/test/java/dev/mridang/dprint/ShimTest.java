@@ -2,6 +2,7 @@ package dev.mridang.dprint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -9,6 +10,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ShimTest {
 
@@ -58,5 +61,26 @@ class ShimTest {
     map.put(21, "b");
     Shim.clearView(map.subMap(10, 20));
     assertEquals(List.of(21), List.copyOf(map.keySet()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      doubles = {0, 1, 1.5, -1.5, 0.1, -0.1, 1e300, -1e300, Double.NaN, Double.POSITIVE_INFINITY})
+  void roundsUpAsMathCeilDoes(double value) {
+    // Negative zero compares unequal to zero, and no caller distinguishes them.
+    assertEquals(Math.ceil(value) + 0.0, Shim.ceil(value) + 0.0);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      doubles = {0, 1, 1.5, -1.5, 0.1, -0.1, 1e300, -1e300, Double.NaN, Double.POSITIVE_INFINITY})
+  void takesRootsAsMathSqrtDoes(double value) {
+    // Negative zero compares unequal to zero, and no caller distinguishes them.
+    double expected = Math.sqrt(value);
+    if (Double.isNaN(expected)) {
+      assertTrue(Double.isNaN(Shim.sqrt(value)));
+    } else {
+      assertEquals(expected, Shim.sqrt(value), Math.ulp(expected));
+    }
   }
 }

@@ -4,10 +4,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Exposes TeaVM's initialization function as the WASI reactor initializer.
+ * Chains TeaVM's exported start function into the start section of a module in text format.
  *
- * <p>TeaVM's {@code _start} sets up the heap, but dprint loads WASI reactors and calls {@code
- * _initialize} instead. Usage: ChainStart input.wat output.wat.
+ * <p>TeaVM's {@code _start} export sets up the heap. dprint refuses a module with that export as a
+ * WASI command, and not every dprint release calls a reactor's {@code _initialize}, so the module
+ * runs the function on instantiation and no longer exports it. Usage: ChainStart input.wat
+ * output.wat.
  */
 public final class ChainStart {
   private ChainStart() {}
@@ -15,9 +17,16 @@ public final class ChainStart {
   public static void main(String[] args) throws Exception {
     String wat = Files.readString(Path.of(args[0]));
     Matcher start = Pattern.compile("\\(export \"_start\" \\(func (\\S+)\\)\\)").matcher(wat);
-    if (!start.find()) {
-      throw new IllegalStateException("The module has no _start export");
+    Matcher existing = Pattern.compile("\\(start (\\S+)\\)").matcher(wat);
+    if (!start.find() || !existing.find()) {
+      throw new IllegalStateException("The module has no _start export or start section");
     }
-    Files.writeString(Path.of(args[1]), start.replaceFirst("(export \"_initialize\" (func $1))"));
+    String init =
+        "(func $init (call "
+            + existing.group(1)
+            + ") (call "
+            + start.group(1)
+            + "))\n (start $init)";
+    Files.writeString(Path.of(args[1]), wat.replace(start.group(), "").replace(existing.group(), init));
   }
 }
