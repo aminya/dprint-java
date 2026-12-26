@@ -27,6 +27,7 @@ public final class ChainStart {
             + ") (call "
             + start.group(1)
             + "))\n (start $init)";
-    Files.writeString(Path.of(args[1]), wat.replace(start.group(), "").replace(existing.group(), init));
+    Files.writeString(
+        Path.of(args[1]), wat.replace(start.group(), "").replace(existing.group(), init));
   }
 }
