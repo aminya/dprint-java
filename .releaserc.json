@@ -6,7 +6,7 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "./gradlew build updateReadmePluginUrl -PreleaseVersion=${nextRelease.version}",
+        "prepareCmd": "./gradlew build && perl -pi -e 's|(?<=releases/download/v)[0-9.]+(?=/)|${nextRelease.version}|g' README.md",
         "publishCmd": "./gradlew publish"
       }
     ],

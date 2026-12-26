@@ -3,10 +3,12 @@ package dev.mridang.dprint;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dylibso.chicory.compiler.MachineFactoryCompiler;
 import com.dylibso.chicory.runtime.ExportFunction;
 import com.dylibso.chicory.runtime.Instance;
 import com.dylibso.chicory.runtime.Memory;
 import com.dylibso.chicory.wasm.Parser;
+import com.dylibso.chicory.wasm.WasmModule;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,7 +20,8 @@ class PluginTest {
 
   @BeforeAll
   static void load() {
-    instance = Instance.builder(Parser.parse(new File(System.getProperty("plugin.wasm")))).build();
+    WasmModule module = Parser.parse(new File(System.getProperty("plugin.wasm")));
+    instance = Instance.builder(module).withMachineFactory(MachineFactoryCompiler::compile).build();
     instance.export("register_config").apply(1);
   }
 
@@ -76,6 +79,38 @@ class PluginTest {
     assertEquals(2, format("class Broken {\n  void f( {\n}\n"));
     long length = instance.export("get_error_text").apply()[0];
     assertTrue(read(length).contains("1:"));
+  }
+
+  private static void configure(int id, String style) {
+    byte[] bytes =
+        ("{\"plugin\":{\"style\":\"" + style + "\"},\"global\":{}}")
+            .getBytes(StandardCharsets.UTF_8);
+    int pointer = (int) instance.export("clear_shared_bytes").apply(bytes.length)[0];
+    instance.memory().write(pointer, bytes);
+    instance.export("register_config").apply(id);
+  }
+
+  @Test
+  void keepsWorkingAfterManyFilesInOneInstance() {
+    // TeaVM's weak references made the collector read invalid memory within a thousand files.
+    for (int i = 0; i < 20_000; i++) {
+      assertEquals(1, format("class A{int f( int a){return a;}}\n"), "file " + i);
+    }
+  }
+
+  @Test
+  void keepsTheStyleOfEachConfiguration() {
+    configure(7, "aosp");
+    configure(8, "google");
+    long length = instance.export("get_resolved_config").apply(7)[0];
+    assertEquals("{\"style\":\"aosp\"}", read(length));
+  }
+
+  @Test
+  void diagnosesAnUnknownStyle() {
+    configure(9, "android");
+    long length = instance.export("get_config_diagnostics").apply(9)[0];
+    assertTrue(read(length).contains("\"propertyName\":\"style\""));
   }
 
   @Test

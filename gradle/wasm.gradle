@@ -1,0 +1,112 @@
+// Compiles the plugin to the WebAssembly file that dprint loads, named after the language. The build
+// script that applies this sets ext.teavmExecutable, ext.teavmExtraClasses, ext.teavmDependencies and
+// ext.downloadType, because an applied script cannot name the classes of the build's plugins.
+
+// Binaryen is pinned and kept in the Gradle user home, so repeat builds reuse it from the cache.
+def binaryenVersion = '132'
+def binaryenPlatform = org.gradle.internal.os.OperatingSystem.current().macOsX
+        ? (System.getProperty('os.arch') == 'aarch64' ? 'arm64-macos' : 'x86_64-macos')
+        : 'x86_64-linux'
+def binaryenHome = gradle.gradleUserHomeDir.toPath().resolve("binaryen/${binaryenVersion}-${binaryenPlatform}").toFile()
+def wasmFile = layout.buildDirectory.file("${rootProject.name - 'dprint-'}.wasm").get().asFile
+
+tasks.register('downloadBinaryen', downloadType) {
+    src "https://github.com/WebAssembly/binaryen/releases/download/version_${binaryenVersion}/binaryen-version_${binaryenVersion}-${binaryenPlatform}.tar.gz"
+    dest new File(binaryenHome, 'binaryen.tar.gz')
+    overwrite false
+}
+
+tasks.register('extractBinaryen', Copy) {
+    dependsOn 'downloadBinaryen'
+    from { tarTree(resources.gzip(new File(binaryenHome, 'binaryen.tar.gz'))) }
+    into new File(binaryenHome, 'dist')
+    eachFile { it.path = it.path.substring(it.path.indexOf('/') + 1) }
+    includeEmptyDirs = false
+}
+
+def binaryen = { String tool -> new File(binaryenHome, "dist/bin/${tool}").path }
+
+tasks.register('teavmWasm', Exec) {
+    def out = layout.buildDirectory.dir('teavm').get().asFile
+    def application = files(sourceSets.teavmPlugin.output, teavmExtraClasses, sourceSets.main.runtimeClasspath
+            .filter { it.exists() && !it.name.startsWith('teavm') })
+    dependsOn(['classes', 'teavmPluginClasses'] + teavmDependencies)
+    inputs.files(application)
+    inputs.files(configurations.teavm)
+    outputs.dir(out)
+    doFirst {
+        out.deleteDir()
+        out.mkdirs()
+    }
+    executable = teavmExecutable
+    argumentProviders.add({
+        ['-cp', (configurations.teavm.files + application.files).collect { it.path }.join(':'),
+         'org.teavm.cli.TeaVMRunner', '-t', 'wasm', '-O', '2', '--strict',
+         '--min-heap', '768', '--max-heap', '1536',
+         '-d', out.path, '-f', 'plugin.wasm', 'dev.mridang.dprint.Plugin']
+    } as CommandLineArgumentProvider)
+}
+
+// dprint's host supplies only its own imports, so the TeaVM imports (log, clock) are removed.
+tasks.register('stripImports', Exec) {
+    dependsOn 'extractBinaryen'
+    dependsOn 'teavmWasm'
+    def input = layout.buildDirectory.file('teavm/plugin.wasm').get().asFile
+    def output = layout.buildDirectory.file('teavm/stripped.wasm').get().asFile
+    inputs.file(input)
+    outputs.file(output)
+    commandLine binaryen('wasm-opt'), '--remove-imports', '-all', '-o', output.path, input.path
+}
+
+tasks.register('disassemble', Exec) {
+    dependsOn 'extractBinaryen'
+    dependsOn 'stripImports'
+    def input = layout.buildDirectory.file('teavm/stripped.wasm').get().asFile
+    def output = layout.buildDirectory.file('teavm/stripped.wat').get().asFile
+    inputs.file(input)
+    outputs.file(output)
+    commandLine binaryen('wasm-dis'), '-all', input.path, '-o', output.path
+}
+
+// dprint never calls TeaVM's _start export, which sets up the heap, so it is chained into the
+// start section of the module.
+tasks.register('chainStart', JavaExec) {
+    dependsOn 'disassemble'
+    def input = layout.buildDirectory.file('teavm/stripped.wat').get().asFile
+    def output = layout.buildDirectory.file('teavm/chained.wat').get().asFile
+    inputs.file(input)
+    outputs.file(output)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    classpath = sourceSets.chainStart.runtimeClasspath
+    mainClass = 'ChainStart'
+    args input.path, output.path
+}
+
+tasks.register('wasm', Exec) {
+    dependsOn 'extractBinaryen'
+    dependsOn 'chainStart'
+    def input = layout.buildDirectory.file('teavm/chained.wat').get().asFile
+    inputs.file(input)
+    outputs.file(wasmFile)
+    commandLine binaryen('wasm-as'), '-all', input.path, '-o', wasmFile.path
+}
+
+tasks.named('assemble') {
+    dependsOn 'wasm'
+}
+
+tasks.named('test') {
+    dependsOn 'wasm'
+    systemProperty 'plugin.wasm', wasmFile.path
+    maxHeapSize = '3g'
+}
+
+['checkstyleChainStart', 'pmdChainStart', 'spotbugsChainStart'].each { name ->
+    tasks.matching { it.name == name }.configureEach { enabled = false }
+}
+
+tasks.named('compileChainStartJava') {
+    options.errorprone.enabled = false
+}
