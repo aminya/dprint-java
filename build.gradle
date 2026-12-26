@@ -1,5 +1,6 @@
 import com.github.spotbugs.snom.Effort
 import com.github.spotbugs.snom.SpotBugsTask
+import org.apache.tools.ant.filters.ReplaceTokens
 
 plugins {
     id "java"
@@ -28,18 +29,17 @@ java {
 }
 
 // google-java-format is built from a pinned upstream commit plus patches/google-java-format.patch.
-// Its sources live in their own source set so that none of the linters below run on them.
+// Its sources live in their own source set so that none of the linters run on them.
 def gjfCommit = 'd7482b7b81ea697b5f1808e9d9d45c0374d14b3a'
 def teavmVersion = '0.12.3'
 def gjfDir = layout.buildDirectory.dir('gjf')
-def generatedDir = layout.buildDirectory.dir('generated/java')
 def javacExports = ['api', 'code', 'file', 'main', 'parser', 'tree', 'util']
         .collect { "--add-exports=jdk.compiler/com.sun.tools.javac.${it}=ALL-UNNAMED".toString() }
 
 sourceSets {
     gjf {
         java.srcDir(gjfDir.map { it.dir('core/src/main/java') })
-        java.srcDir(generatedDir)
+        java.srcDir(layout.buildDirectory.dir('generated/version'))
     }
     teavmPlugin
     chainStart
@@ -52,125 +52,6 @@ sourceSets {
 configurations {
     teavm
     implementation.extendsFrom gjfImplementation
-}
-
-dependencies {
-    gjfImplementation 'com.google.guava:guava:33.8.0-jre'
-    gjfImplementation 'org.commonmark:commonmark:0.33.0'
-    gjfImplementation 'org.commonmark:commonmark-ext-gfm-tables:0.33.0'
-    gjfImplementation 'org.jspecify:jspecify:1.0.1'
-    gjfCompileOnly 'com.google.errorprone:error_prone_annotations:2.53.0'
-    gjfCompileOnly 'com.google.auto.value:auto-value-annotations:1.11.1'
-    gjfCompileOnly 'com.google.auto.service:auto-service-annotations:1.1.1'
-    gjfAnnotationProcessor 'com.google.auto.value:auto-value:1.11.1'
-
-    compileOnly "org.teavm:teavm-interop:${teavmVersion}"
-    teavm "org.teavm:teavm-cli:${teavmVersion}"
-    teavm "org.teavm:teavm-classlib:${teavmVersion}"
-    teavmPluginImplementation "org.teavm:teavm-core:${teavmVersion}"
-    testImplementation sourceSets.teavmPlugin.output
-    testImplementation "org.teavm:teavm-core:${teavmVersion}"
-
-	checkstyle group: 'com.puppycrawl.tools', name: 'checkstyle', version: '10.23.1'
-    errorprone group: 'com.uber.nullaway', name: 'nullaway', version: '0.12.2'
-	errorprone group: 'com.google.errorprone', name: 'error_prone_core', version: '2.36.0'
-	spotbugsPlugins group: 'com.h3xstream.findsecbugs', name: 'findsecbugs-plugin', version: '1.13.0'
-    spotbugs group: 'com.github.spotbugs', name: 'spotbugs', version: '4.8.6'
-	jacocoAgent group: 'org.jacoco', name: 'org.jacoco.agent', version: '0.8.12'
-	jacocoAnt group: 'org.jacoco', name: 'org.jacoco.ant', version: '0.8.12'
-    testImplementation group: 'org.junit.jupiter', name: 'junit-jupiter', version: '5.11.4'
-    testImplementation 'com.dylibso.chicory:runtime:1.5.1'
-    testImplementation 'com.dylibso.chicory:compiler:1.5.1'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-}
-
-// Binaryen is pinned and kept in the Gradle user home, so repeat builds reuse it from the cache.
-def binaryenVersion = '132'
-def binaryenPlatform = org.gradle.internal.os.OperatingSystem.current().macOsX
-        ? (System.getProperty('os.arch') == 'aarch64' ? 'arm64-macos' : 'x86_64-macos')
-        : 'x86_64-linux'
-def binaryenHome = gradle.gradleUserHomeDir.toPath().resolve("binaryen/${binaryenVersion}-${binaryenPlatform}").toFile()
-
-tasks.register('downloadBinaryen', Download) {
-    src "https://github.com/WebAssembly/binaryen/releases/download/version_${binaryenVersion}/binaryen-version_${binaryenVersion}-${binaryenPlatform}.tar.gz"
-    dest new File(binaryenHome, 'binaryen.tar.gz')
-    overwrite false
-}
-
-tasks.register('extractBinaryen', Copy) {
-    dependsOn 'downloadBinaryen'
-    from { tarTree(resources.gzip(new File(binaryenHome, 'binaryen.tar.gz'))) }
-    into new File(binaryenHome, 'dist')
-    eachFile { it.path = it.path.substring(it.path.indexOf('/') + 1) }
-    includeEmptyDirs = false
-}
-
-def binaryen = { String tool -> new File(binaryenHome, "dist/bin/${tool}").path }
-
-tasks.register('downloadGjf', Download) {
-    src "https://github.com/google/google-java-format/archive/${gjfCommit}.tar.gz"
-    dest layout.buildDirectory.file("gjf-${gjfCommit}.tar.gz")
-    overwrite false
-}
-
-tasks.register('extractGjf', Sync) {
-    dependsOn 'downloadGjf'
-    from { tarTree(resources.gzip(layout.buildDirectory.file("gjf-${gjfCommit}.tar.gz"))) }
-    into layout.buildDirectory.dir('gjf-upstream')
-    includeEmptyDirs = false
-    eachFile { it.path = it.path.substring(it.path.indexOf('/') + 1) }
-}
-
-// Copies the upstream sources and applies the patch that removes what WebAssembly does not have.
-tasks.register('fetchGjf', Sync) {
-    dependsOn 'extractGjf'
-    def patch = layout.projectDirectory.file('patches/google-java-format.patch').asFile
-    inputs.file(patch)
-    from layout.buildDirectory.dir('gjf-upstream')
-    into gjfDir
-    doLast {
-        ant.patch(patchfile: patch.path, dir: gjfDir.get().asFile.path, strip: 1)
-    }
-}
-
-tasks.register('generatePluginVersion') {
-    def out = generatedDir.map { it.file('dev/mridang/dprint/PluginVersion.java') }
-    def pluginVersion = project.version.toString()
-    inputs.property('version', pluginVersion)
-    outputs.file(out)
-    doLast {
-        def file = out.get().asFile
-        file.parentFile.mkdirs()
-        file.text = 'package dev.mridang.dprint;\n\n' +
-                '/** The version of the plugin, generated from the Gradle project version. */\n' +
-                'public final class PluginVersion {\n' +
-                '  /** The plugin version. */\n' +
-                "  public static final String VERSION = \"${pluginVersion}\";\n\n" +
-                '  private PluginVersion() {}\n}\n'
-    }
-}
-
-tasks.register('generateVersion') {
-    def out = generatedDir.map { it.file('com/google/googlejavaformat/java/GoogleJavaFormatVersion.java') }
-    outputs.file(out)
-    doLast {
-        def file = out.get().asFile
-        file.parentFile.mkdirs()
-        file.text = 'package com.google.googlejavaformat.java;\n' +
-                'class GoogleJavaFormatVersion {\n' +
-                "  static String version() {\n    return \"${gjfCommit}\";\n  }\n}\n"
-    }
-}
-
-tasks.named('compileGjfJava') {
-    dependsOn 'fetchGjf', 'generateVersion', 'generatePluginVersion'
-    options.compilerArgs.addAll(javacExports)
-    options.compilerArgs.add('-proc:full')
-    options.errorprone.enabled = false
-}
-
-tasks.named('compileJava') {
-    options.compilerArgs.addAll(javacExports)
 }
 
 javadoc {
@@ -269,9 +150,6 @@ test {
 			required = true
 		}
 	}
-	dependsOn 'wasm'
-	systemProperty 'plugin.wasm', layout.buildDirectory.file('java.wasm').get().asFile.path
-	maxHeapSize = '3g'
 	systemProperty 'java.awt.headless', 'true'
 	maxParallelForks = (int) (Runtime.runtime.availableProcessors() / 2 + 1)
 	finalizedBy jacocoTestReport // report is always generated after tests run
@@ -282,25 +160,91 @@ jacocoTestReport {
 }
 
 spotless {
-    java {
-        target 'src/**/*.java'
-        googleJavaFormat()
+	java {
+		target '**/*.java'
+		targetExclude 'build/**/*'
+		googleJavaFormat()
+	}
+}
+
+dependencies {
+    gjfImplementation group: 'com.google.guava', name: 'guava', version: '33.8.0-jre'
+    gjfImplementation group: 'org.commonmark', name: 'commonmark', version: '0.33.0'
+    gjfImplementation group: 'org.commonmark', name: 'commonmark-ext-gfm-tables', version: '0.33.0'
+    gjfImplementation group: 'org.jspecify', name: 'jspecify', version: '1.0.1'
+    gjfCompileOnly group: 'com.google.errorprone', name: 'error_prone_annotations', version: '2.53.0'
+    gjfCompileOnly group: 'com.google.auto.value', name: 'auto-value-annotations', version: '1.11.1'
+    gjfCompileOnly group: 'com.google.auto.service', name: 'auto-service-annotations', version: '1.1.1'
+    gjfAnnotationProcessor group: 'com.google.auto.value', name: 'auto-value', version: '1.11.1'
+    checkstyle group: 'com.puppycrawl.tools', name: 'checkstyle', version: '10.23.1'
+    errorprone group: 'com.uber.nullaway', name: 'nullaway', version: '0.12.2'
+    errorprone group: 'com.google.errorprone', name: 'error_prone_core', version: '2.36.0'
+    spotbugsPlugins group: 'com.h3xstream.findsecbugs', name: 'findsecbugs-plugin', version: '1.13.0'
+    spotbugs group: 'com.github.spotbugs', name: 'spotbugs', version: '4.8.6'
+    jacocoAgent group: 'org.jacoco', name: 'org.jacoco.agent', version: '0.8.12'
+    jacocoAnt group: 'org.jacoco', name: 'org.jacoco.ant', version: '0.8.12'
+    compileOnly group: 'org.teavm', name: 'teavm-interop', version: teavmVersion
+    teavm group: 'org.teavm', name: 'teavm-cli', version: teavmVersion
+    teavm group: 'org.teavm', name: 'teavm-classlib', version: teavmVersion
+    teavmPluginImplementation group: 'org.teavm', name: 'teavm-core', version: teavmVersion
+    testImplementation sourceSets.teavmPlugin.output
+    testImplementation group: 'org.teavm', name: 'teavm-core', version: teavmVersion
+    testImplementation group: 'org.junit.jupiter', name: 'junit-jupiter', version: '5.11.4'
+    testImplementation group: 'com.dylibso.chicory', name: 'runtime', version: '1.5.1'
+    testImplementation group: 'com.dylibso.chicory', name: 'compiler', version: '1.5.1'
+    testRuntimeOnly group: 'org.junit.platform', name: 'junit-platform-launcher'
+}
+
+tasks.register('downloadGjf', Download) {
+    src "https://github.com/google/google-java-format/archive/${gjfCommit}.tar.gz"
+    dest layout.buildDirectory.file("gjf-${gjfCommit}.tar.gz")
+    overwrite false
+}
+
+tasks.register('extractGjf', Sync) {
+    dependsOn 'downloadGjf'
+    from { tarTree(resources.gzip(layout.buildDirectory.file("gjf-${gjfCommit}.tar.gz"))) }
+    into layout.buildDirectory.dir('gjf-upstream')
+    includeEmptyDirs = false
+    eachFile { it.path = it.path.substring(it.path.indexOf('/') + 1) }
+}
+
+// Copies the upstream sources and applies the patch that removes what WebAssembly does not have.
+tasks.register('fetchGjf', Sync) {
+    dependsOn 'extractGjf'
+    def patch = layout.projectDirectory.file('patches/google-java-format.patch').asFile
+    inputs.file(patch)
+    from layout.buildDirectory.dir('gjf-upstream')
+    into gjfDir
+    doLast {
+        ant.patch(patchfile: patch.path, dir: gjfDir.get().asFile.path, strip: 1)
     }
+}
+
+tasks.register('generateVersion', Copy) {
+    from 'src/templates/java'
+    into layout.buildDirectory.dir('generated/version')
+    inputs.property('version', project.version.toString())
+    inputs.property('commit', gjfCommit)
+    filter(ReplaceTokens, tokens: [version: project.version.toString(), commit: gjfCommit])
+}
+
+tasks.named('compileGjfJava') {
+    dependsOn 'fetchGjf', 'generateVersion'
+    options.compilerArgs.addAll(javacExports)
+    options.compilerArgs.add('-proc:full')
+    options.errorprone.enabled = false
+}
+
+tasks.named('compileJava') {
+    options.compilerArgs.addAll(javacExports)
 }
 
 ['checkstyleGjf', 'pmdGjf', 'spotbugsGjf'].each { name ->
     tasks.matching { it.name == name }.configureEach { enabled = false }
 }
 
-['checkstyleChainStart', 'pmdChainStart', 'spotbugsChainStart'].each { name ->
-    tasks.matching { it.name == name }.configureEach { enabled = false }
-}
-
-tasks.named('compileChainStartJava') {
-    options.errorprone.enabled = false
-}
-
-def launcher = javaToolchains.launcherFor {
+def jdk = javaToolchains.launcherFor {
     languageVersion = JavaLanguageVersion.of(21)
 }
 
@@ -308,7 +252,7 @@ def launcher = javaToolchains.launcherFor {
 // module files and put on its class path.
 tasks.register('compilerClasses', Sync) {
     ['jdk.compiler', 'java.compiler'].each { module ->
-        from(zipTree(launcher.map { it.metadata.installationPath.file("jmods/${module}.jmod") })) {
+        from(zipTree(jdk.map { it.metadata.installationPath.file("jmods/${module}.jmod") })) {
             include 'classes/**'
             exclude 'classes/module-info.class'
         }
@@ -321,83 +265,29 @@ tasks.register('compilerClasses', Sync) {
 // TeaVM loads classes parent first, so it must run on a JDK without the compiler modules.
 tasks.register('jlinkRuntime', Exec) {
     def out = layout.buildDirectory.dir('rt').get().asFile
+    def modules = [
+            'java.base',
+            'java.desktop',
+            'java.logging',
+            'java.management',
+            'java.naming',
+            'java.rmi',
+            'java.scripting',
+            'java.sql',
+            'java.xml',
+            'jdk.unsupported',
+    ]
     outputs.dir(out)
     doFirst {
         out.deleteDir()
-        executable = launcher.get().metadata.installationPath.file('bin/jlink').asFile.path
+        executable = jdk.get().metadata.installationPath.file('bin/jlink').asFile.path
     }
-    args '--add-modules',
-            'java.base,java.xml,java.logging,java.sql,java.naming,java.management,java.desktop,jdk.unsupported,java.rmi,java.scripting',
-            '--output', out.path, '--no-header-files', '--no-man-pages'
+    args '--add-modules', modules.join(','), '--output', out.path, '--no-header-files', '--no-man-pages'
 }
 
-tasks.register('teavmWasm', Exec) {
-    def out = layout.buildDirectory.dir('teavm').get().asFile
-    def compiler = layout.buildDirectory.dir('compiler-classes').get().asFile
-    def application = files(sourceSets.teavmPlugin.output, compiler, sourceSets.main.runtimeClasspath
-            .filter { it.exists() && !it.name.startsWith('teavm') })
-    dependsOn 'classes', 'teavmPluginClasses', 'compilerClasses', 'jlinkRuntime'
-    inputs.files(application)
-    inputs.files(configurations.teavm)
-    outputs.dir(out)
-    doFirst {
-        out.deleteDir()
-        out.mkdirs()
-    }
-    executable = layout.buildDirectory.file('rt/bin/java').get().asFile.path
-    argumentProviders.add({
-        ['-cp', (configurations.teavm.files + application.files).collect { it.path }.join(':'),
-         'org.teavm.cli.TeaVMRunner', '-t', 'wasm', '-O', '2', '--strict',
-         '--min-heap', '768', '--max-heap', '1536',
-         '-d', out.path, '-f', 'plugin.wasm', 'dev.mridang.dprint.Plugin']
-    } as CommandLineArgumentProvider)
-}
+ext.teavmExecutable = layout.buildDirectory.file('rt/bin/java').get().asFile.path
+ext.teavmExtraClasses = files(layout.buildDirectory.dir('compiler-classes'))
+ext.teavmDependencies = ['compilerClasses', 'jlinkRuntime']
 
-// dprint's host supplies only its own imports, so the TeaVM imports (log, clock, sqrt) are removed.
-tasks.register('stripImports', Exec) {
-    dependsOn 'extractBinaryen'
-    dependsOn 'teavmWasm'
-    def input = layout.buildDirectory.file('teavm/plugin.wasm').get().asFile
-    def output = layout.buildDirectory.file('teavm/stripped.wasm').get().asFile
-    inputs.file(input)
-    outputs.file(output)
-    commandLine binaryen('wasm-opt'), '--remove-imports', '-all', '-o', output.path, input.path
-}
-
-tasks.register('disassemble', Exec) {
-    dependsOn 'extractBinaryen'
-    dependsOn 'stripImports'
-    def input = layout.buildDirectory.file('teavm/stripped.wasm').get().asFile
-    def output = layout.buildDirectory.file('teavm/stripped.wat').get().asFile
-    inputs.file(input)
-    outputs.file(output)
-    commandLine binaryen('wasm-dis'), '-all', input.path, '-o', output.path
-}
-
-// dprint never calls TeaVM's _start export, which sets up the heap, so it is chained into the
-// start section of the module.
-tasks.register('chainStart', JavaExec) {
-    dependsOn 'disassemble'
-    def input = layout.buildDirectory.file('teavm/stripped.wat').get().asFile
-    def output = layout.buildDirectory.file('teavm/chained.wat').get().asFile
-    inputs.file(input)
-    outputs.file(output)
-    javaLauncher = launcher
-    classpath = sourceSets.chainStart.runtimeClasspath
-    mainClass = 'ChainStart'
-    args input.path, output.path
-}
-
-tasks.register('wasm', Exec) {
-    dependsOn 'extractBinaryen'
-    dependsOn 'chainStart'
-    def input = layout.buildDirectory.file('teavm/chained.wat').get().asFile
-    def output = layout.buildDirectory.file('java.wasm').get().asFile
-    inputs.file(input)
-    outputs.file(output)
-    commandLine binaryen('wasm-as'), '-all', input.path, '-o', output.path
-}
-
-tasks.named('assemble') {
-    dependsOn 'wasm'
-}
+ext.downloadType = Download
+apply from: 'gradle/wasm.gradle'
